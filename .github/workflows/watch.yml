@@ -1,0 +1,49 @@
+name: AI TRADER 外部監視
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      simulate:
+        description: "テスト用: 生存連絡の経過分数を上書き（空なら実測）"
+        required: false
+        default: ""
+permissions:
+  contents: write
+concurrency:
+  group: watch
+  cancel-in-progress: false
+jobs:
+  check:
+    name: 生存連絡の確認
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      title: ${{ steps.judge.outputs.title }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - id: judge
+        name: 判定
+        env:
+          HB: ${{ vars.HB }}
+          SIMULATE: ${{ inputs.simulate }}
+        run: python3 .github/scripts/judge.py
+      - name: 状態の保存
+        if: steps.judge.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/status.json
+          git commit -m "status update"
+          git push
+  notify:
+    needs: check
+    if: needs.check.outputs.title != ''
+    name: ${{ needs.check.outputs.title }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: 通知（GitHubの失敗通知メールで所有者に届く）
+        run: |
+          echo "この失敗はメール通知のための意図的なものです。"
+          exit 1
